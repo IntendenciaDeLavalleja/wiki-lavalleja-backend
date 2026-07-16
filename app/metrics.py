@@ -1,0 +1,49 @@
+import os
+import time
+from flask import request, g
+from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST, CollectorRegistry, multiprocess
+from app.config import PROMETHEUS_MULTIPROC_DIR
+
+# prometheus_client requires the env var to be set so each worker writes to the
+# shared multiprocess directory. We export it from ``entrypoint.sh`` at startup
+# using the internal constant above; it is not part of the backend configuration.
+os.environ.setdefault("PROMETHEUS_MULTIPROC_DIR", PROMETHEUS_MULTIPROC_DIR)
+
+http_requests_total = Counter(
+    "http_requests_total",
+    "Total count of HTTP requests",
+    ["method", "endpoint", "status"]
+)
+
+http_request_duration_seconds = Histogram(
+    "http_request_duration_seconds",
+    "Histogram of HTTP request durations in seconds",
+    ["method", "endpoint"]
+)
+
+
+def init_metrics(app):
+    @app.before_request
+    def before_request():
+        g.start_time = time.time()
+
+    @app.after_request
+    def after_request(response):
+        if hasattr(g, "start_time"):
+            duration = time.time() - g.start_time
+            endpoint = str(request.url_rule) if request.url_rule else "unknown"
+            method = request.method
+            status = str(response.status_code)
+            http_requests_total.labels(method=method, endpoint=endpoint, status=status).inc()
+            http_request_duration_seconds.labels(method=method, endpoint=endpoint).observe(duration)
+        return response
+
+    @app.route("/metrics")
+    def metrics():
+        if os.path.isdir(PROMETHEUS_MULTIPROC_DIR):
+            registry = CollectorRegistry()
+            multiprocess.MultiProcessCollector(registry)
+            data = generate_latest(registry)
+        else:
+            data = generate_latest()
+        return data, 200, {"Content-Type": CONTENT_TYPE_LATEST}

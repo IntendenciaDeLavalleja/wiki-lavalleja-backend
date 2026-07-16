@@ -1,0 +1,148 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Categorías - Admin Panel{% endblock %}
+
+{% block extra_head %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div>
+        <h1 class="text-2xl font-bold text-slate-900">Categorías</h1>
+        <p class="text-sm text-slate-500 mt-1">Organiza artículos de cualquier tema del wiki.</p>
+    </div>
+    <button id="new-category" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700">Nueva categoría</button>
+</div>
+
+<div id="category-form" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-6 mb-6">
+    <h2 id="form-title" class="text-lg font-bold mb-4">Nueva categoría</h2>
+    <form id="category-editor" class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+        <input type="hidden" id="category-id">
+        <div>
+            <label for="category-name" class="block text-sm font-medium text-slate-700 mb-1">Nombre</label>
+            <input id="category-name" required maxlength="100" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+        </div>
+        <div>
+            <label for="category-description" class="block text-sm font-medium text-slate-700 mb-1">Descripción</label>
+            <input id="category-description" maxlength="500" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+        </div>
+        <div class="md:col-span-2">
+            <input type="hidden" id="category-emoji" value="{{ default_category_emoji }}">
+            <div class="flex items-center gap-2 mb-2">
+                <span id="selected-emoji" class="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-xl" aria-hidden="true">{{ default_category_emoji }}</span>
+                <div>
+                    <p class="text-sm font-medium text-slate-700">Emoji de la categoría</p>
+                    <p class="text-xs text-slate-500">Elegí un ícono para las categorías públicas y la barra lateral.</p>
+                </div>
+            </div>
+            <div id="category-emoji-options" class="grid grid-cols-8 sm:grid-cols-10 lg:grid-cols-12 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-2 max-h-52 overflow-y-auto" role="listbox" aria-label="Catálogo de emojis">
+                {% for option in emoji_options %}
+                <button type="button" class="emoji-option flex h-9 w-full items-center justify-center rounded-md text-lg hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500" data-emoji="{{ option.emoji }}" title="{{ option.label }}" aria-label="{{ option.label }}: {{ option.emoji }}" role="option">{{ option.emoji }}</button>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="md:col-span-2 flex gap-2">
+            <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg">Guardar</button>
+            <button id="cancel-category" type="button" class="px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 rounded-lg">Cancelar</button>
+        </div>
+    </form>
+    <p id="category-error" class="hidden text-sm text-rose-600 mt-3"></p>
+</div>
+
+<div class="overflow-x-auto bg-white rounded-2xl shadow-sm border border-slate-200">
+    <table class="w-full text-sm text-left">
+        <thead class="text-xs text-slate-600 uppercase bg-slate-50 border-b border-slate-200">
+            <tr><th class="px-6 py-3">Emoji</th><th class="px-6 py-3">Nombre</th><th class="px-6 py-3">Slug</th><th class="px-6 py-3">Descripción</th><th class="px-6 py-3">Estado</th><th class="px-6 py-3">Acciones</th></tr>
+        </thead>
+        <tbody id="category-rows">
+        {% for category in categories %}
+        <tr class="border-b border-slate-100" data-id="{{ category.id }}" data-name="{{ category.name|e }}" data-description="{{ (category.description or '')|e }}" data-emoji="{{ category.emoji }}">
+            <td class="px-6 py-4 text-xl" title="{{ category.emoji }}">{{ category.emoji }}</td>
+            <td class="px-6 py-4 font-medium">{{ category.name }}</td>
+            <td class="px-6 py-4 text-slate-500 font-mono text-xs">{{ category.slug }}</td>
+            <td class="px-6 py-4 text-slate-600">{{ category.description or '—' }}</td>
+            <td class="px-6 py-4"><span class="text-xs {{ 'text-emerald-700' if category.is_active else 'text-slate-400' }}">{{ 'Activa' if category.is_active else 'Inactiva' }}</span></td>
+            <td class="px-6 py-4 space-x-3"><button class="edit-category text-blue-600 text-xs font-medium">Editar</button><button class="delete-category text-rose-600 text-xs font-medium">Eliminar</button></td>
+        </tr>
+        {% else %}
+        <tr id="empty-categories"><td colspan="6" class="px-6 py-12 text-center text-slate-400">Todavía no hay categorías.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+const formPanel = document.getElementById('category-form');
+const form = document.getElementById('category-editor');
+const errorEl = document.getElementById('category-error');
+const emojiInput = document.getElementById('category-emoji');
+const selectedEmoji = document.getElementById('selected-emoji');
+const defaultEmoji = {{ default_category_emoji|tojson }};
+
+function selectEmoji(emoji) {
+    emojiInput.value = emoji;
+    selectedEmoji.textContent = emoji;
+    document.querySelectorAll('.emoji-option').forEach(button => {
+        const isSelected = button.dataset.emoji === emoji;
+        button.classList.toggle('bg-blue-600', isSelected);
+        button.classList.toggle('text-white', isSelected);
+        button.classList.toggle('shadow-sm', isSelected);
+        button.setAttribute('aria-selected', String(isSelected));
+    });
+}
+
+document.querySelectorAll('.emoji-option').forEach(button => {
+    button.onclick = () => selectEmoji(button.dataset.emoji);
+});
+
+function showForm(row = null) {
+    formPanel.classList.remove('hidden');
+    document.getElementById('form-title').textContent = row ? 'Editar categoría' : 'Nueva categoría';
+    document.getElementById('category-id').value = row?.dataset.id || '';
+    document.getElementById('category-name').value = row?.dataset.name || '';
+    document.getElementById('category-description').value = row?.dataset.description || '';
+    selectEmoji(row?.dataset.emoji || defaultEmoji);
+    errorEl.classList.add('hidden');
+    document.getElementById('category-name').focus();
+}
+
+document.getElementById('new-category').onclick = () => showForm();
+document.getElementById('cancel-category').onclick = () => formPanel.classList.add('hidden');
+
+document.querySelectorAll('.edit-category').forEach(button => {
+    button.onclick = () => showForm(button.closest('tr'));
+});
+document.querySelectorAll('.delete-category').forEach(button => {
+    button.onclick = async () => {
+        const row = button.closest('tr');
+        if (!confirm(`¿Eliminar la categoría "${row.dataset.name}"?`)) return;
+        const res = await fetch(`/api/v1/admin/categories/${row.dataset.id}`, { method: 'DELETE', headers: { 'X-CSRFToken': csrfToken } });
+        if (res.ok) row.remove();
+        else { const data = await res.json(); alert(data.error?.message || 'No se pudo eliminar'); }
+    };
+});
+
+form.onsubmit = async (event) => {
+    event.preventDefault();
+    const id = document.getElementById('category-id').value;
+    const payload = {
+        name: document.getElementById('category-name').value,
+        description: document.getElementById('category-description').value,
+        emoji: emojiInput.value,
+    };
+    const res = await fetch(id ? `/api/v1/admin/categories/${id}` : '/api/v1/admin/categories', {
+        method: id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify(payload),
+    });
+    if (res.ok) window.location.reload();
+    else { const data = await res.json(); errorEl.textContent = data.error?.message || 'No se pudo guardar'; errorEl.classList.remove('hidden'); }
+};
+
+selectEmoji(defaultEmoji);
+</script>
+{% endblock %}

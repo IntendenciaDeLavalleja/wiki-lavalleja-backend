@@ -1,0 +1,82 @@
+WikiLavalleja Backend
+====================
+
+Local development quick start (from the backend/ directory):
+
+1. Activate virtual environment:
+   Windows:  venv\Scripts\Activate.ps1
+   Linux:    source venv/bin/activate
+
+2. Install dependencies:
+   python -m pip install -r requirements.txt
+
+3. Copy environment config and edit values:
+   Windows:  copy .env.example .env
+   Linux:    cp .env.example .env
+
+   The backend reads ONLY the 23 environment variables listed in
+   ENVIRONMENT_SIMPLIFICATION_ANALYSIS.md. Do not add any other variable.
+   Required: SECRET_KEY, DATABASE_URL, MAIL_*, MINIO_*, CORS_ORIGINS, REDIS_URL.
+
+4. Apply database migrations (creates users, 2FA, audit, and wiki tables):
+   python -m flask db upgrade
+
+5. Create the first admin user:
+   python -m flask create-admin <username> <email> <password> <true|false>
+   (true = super admin, false = regular admin)
+
+6. (Optional) Initialize MinIO bucket:
+   python -m flask init-bucket
+
+7. (Optional) Import legacy data from ../data/db.json:
+   python -m flask import-wiki-data ../data/db.json --publish
+   (omit --publish to keep articles as drafts)
+
+8. Start the app:
+   python wsgi.py
+   or
+   flask run
+
+The backend is available at http://localhost:5000:
+   /admin/login         editorial panel
+   /admin/articles      article list
+   /admin/media         media library
+   /api/v1/articles     public JSON API
+   /health/live         liveness probe
+   /health/ready        readiness probe
+
+Media library quick test:
+   1. Log in as admin and complete 2FA.
+   2. Go to /admin/media.
+   3. Upload a JPEG/PNG/WebP image (max 10 MB).
+   4. Verify the object exists in MinIO (bucket configured by MINIO_BUCKET_NAME).
+   5. Verify the row exists in the media_assets MariaDB table.
+   6. Copy the URL from the image details modal.
+   7. Open an article editor, click "Abrir biblioteca", select the image.
+   8. Save the article and confirm the public article renders the image.
+
+Production (Coolify / Docker):
+   The Dockerfile + entrypoint.sh handle everything automatically.
+   Set the 23 environment variables in Coolify, expose port 5000, deploy.
+   entrypoint.sh runs "flask db upgrade" then starts Gunicorn.
+   If migration fails, container will NOT start (error visible in logs).
+
+Critical production variables:
+   - MINIO_ENDPOINT: internal MinIO service (e.g. minio:9000).
+   - MINIO_PUBLIC_URL: HTTPS domain that serves MinIO objects publicly.
+     Must NOT be the internal Docker hostname. The backend builds public
+     URLs from this value and returns them to the browser.
+   - MINIO_BUCKET_NAME: bucket name (default wikilavalleja-media).
+   - MINIO_ACCESS_KEY / MINIO_SECRET_KEY: credentials.
+
+After first deploy, exec into the container and run:
+   flask create-admin <username> <email> <password> true
+   flask init-bucket
+   flask import-wiki-data /app/data/db.json --publish
+
+Run tests:
+   pytest
+
+Verify the environment is clean (no extra variables leaked):
+   python -m tests.test_audit_env
+
